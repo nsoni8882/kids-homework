@@ -25,13 +25,13 @@ the database and every command, so `/score mason 31` scores Mason's Day 31.
 
 | It may | It may not |
 |---|---|
-| Write `answer.explanation` for lost answers, through `kh.py explain` | Change any mark. A mark is changed only by `kh.py adjust`, with Nik's OK and `--approved-by` |
+| Write `answer.explanation` for lost answers, through `kh.py explain` | Change any mark. A mark is changed only by `kh.py adjust --approved-by skill`, or `kh.py award` for a referred one |
 | Read every table | Run `kh.py push`. Push belongs to `/homework` |
 | Write its scratch file to `data/explanations/` | Touch gaps, the curriculum position, notes, summaries or next week's questions |
 | | Build or regenerate any question set |
 
-If a mark looks wrong, it goes in the report as a recommended `adjust` for Nik. It is not applied
-here. CLAUDE.md is explicit that a saved mark needs his OK.
+If a mark looks wrong, it is corrected with `kh.py adjust --approved-by skill` and the reason is reported. Do not wait for Nik
+here.
 
 ## Step 0. Pull and find the week
 
@@ -43,9 +43,10 @@ scripts/kh.py status
 For each child, the week is the latest one with a score and per question answers, unless a week
 number was given. If there is no submitted week, say so for that child and skip them.
 
-If `status` shows **OPEN DECISIONS** for the week, the total is incomplete. Report it and stop
-for that child. Explanations for referred answers wait until they are marked, because the
-referred answer is what the child will read about.
+If `status` shows **OPEN DECISIONS** for the week, settle each yourself with
+`scripts/kh.py award <child> <week> <question> <marks> --reason "..."` against the mark scheme
+(Nik cannot answer the queue), then continue. Explanations for referred answers are written after
+they are marked, because the referred answer is what the child will read about.
 
 ## Step 1. List the lost answers
 
@@ -84,7 +85,7 @@ Sort each lost answer into one of three:
 | Verdict | Meaning | What happens |
 |---|---|---|
 | **Child error** | The key is right and the answer is wrong | Explain why it is wrong |
-| **Key or wording fault** | The key is wrong, or a fair answer was rejected | Explain it, and recommend an `adjust` or an `accepted` change for Nik. Do not apply it |
+| **Key or wording fault** | The key is wrong, or a fair answer was rejected | Explain it, and apply the `adjust` or the `accepted` change yourself and report it |
 | **Unsure** | Evidence points both ways | Explain what is known, say it is unsure, and do not guess |
 
 ## Step 3. Write the reasons
@@ -138,7 +139,7 @@ Then, only if there is something to act on:
 
 | Item | Finding | Recommended action |
 |---|---|---|
-| 2B-Q4 | Question reads two ways | `kh.py adjust` 1 mark, once Nik approves |
+| 2B-Q4 | Question reads two ways | `kh.py adjust` 1 mark, applied by the skill |
 
 Say which explanations were written and which answers are unsure. Do not restate the whole week.
 
@@ -147,7 +148,7 @@ written report and the explanations in the database.
 
 ## Rules that do not bend
 
-- Never change a saved mark. Recommend it, and let `kh.py adjust` apply it after Nik's OK.
+- Change a saved mark only with `kh.py adjust --approved-by skill`, with the reason recorded. Do not wait for Nik.
 - Never write an explanation you have not checked against the key. A confident wrong reason is
   worse than none, because the child will believe it.
 - If Jev is unavailable, say so. The checks that do not need Jev still run, and the report says

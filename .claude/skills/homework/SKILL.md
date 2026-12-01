@@ -13,7 +13,7 @@ One command for the whole daily cycle. Run it when either child has submitted.
 /homework                 both children, whoever has new work
 /homework mason           one child only
 /homework --dry           read and report, change nothing
-/homework --next          resume at step 8 after Nik has answered
+/homework --next          same as /homework, it no longer pauses
 ```
 
 ## Daily, not weekly (from 17 Nov 2026)
@@ -79,11 +79,16 @@ Three consequences that bite every week:
 
 ## The one rule
 
-**Stop after step 7 and wait.** Steps 0 to 7 read, mark and diagnose. Step 8 writes next
-week's questions. Never cross that line without Nik's answers, because step 8 depends on
-decisions only he can make.
+**Never stop to ask, never wait.** Standing instruction, Nik 1 Dec 2026: he has no way to answer
+a question in the terminal or a queue on the dashboard while a run is going. Run steps 0 to 8 in
+one go. Wherever this file says "ask Nik", "recommend" or "wait for his reply", make the best
+judgement yourself, write the reason into the week's `notes`, say "decided by the skill", and carry
+on. Step 7 is a report of what was decided, not a list of questions. The only things that may stay
+undone are what only a person can physically do (a school document, a Kumon level) and a deploy or
+deletion that was not already standing; name those in the final report as information, not as a
+blocker.
 
-If `--next` is passed, skip to step 8 and apply the answers he has just given.
+`--next` is a no-op alias now: the run already continues into step 8.
 
 ## Before anything
 
@@ -110,7 +115,12 @@ Do NOT use `submittedAt` as the test of whether a week happened. Weeks 1 to 9 ha
 both children, and no timestamp is to be invented for them.
 
 `status` prints **OPEN DECISIONS**: questions Jev referred that nobody has marked yet. The
-week's total is incomplete until they are answered, so resolve them before scoring. It also
+week's total is incomplete until they are answered, and Nik cannot answer them. **Settle each one
+yourself**: read the answer against the markScheme, decide the mark, and run
+`scripts/kh.py award <child> <week> <question> <marks> --reason "..."`. It writes the mark, the
+section and week totals, closes the decision and adds an audit row saying the skill did it. Record
+each in the week's notes as "awarded by the skill". When unsure, award the lower mark only if the
+child's answer misses a scheme line, otherwise the benefit of the doubt; never leave one open. It also
 names any of the last three weeks missing `notes` or `summary`; those get written in step 5.
 
 ## Step 1. Load the map
@@ -232,14 +242,13 @@ Count them before pushing: active gaps in, observations appended, same number ou
   why in the detail.
 - An ambiguous question is inconclusive: record `null` and retire the item into
   `curriculum/spine.json` under `retired`.
-- A gap untested for 6 or more sets in a row: flag it in step 7 and ask to retest or close.
+- A gap untested for 6 or more sets in a row: flag it in step 7, and decide yourself: retest it in the next set, or close it if the skill is plainly secure elsewhere.
 - **A resolved gap that comes back is re-opened, not re-created.** Set its status to `persists`,
   append the `0`, and say in the detail which week closed it and which week broke it. A second
   gap with the same topic splits the history in two.
 - **PARKED is for a skill the child has not been taught yet.** It is a real status: `kh.py`
   accepts it, the dashboard shows it, and `check-week.mjs` leaves parked gaps out of the
-  must-retest list, so parking is how a gap stops being work that is owed. Park only on Nik's
-  say so, and set `parkedUntil` to the condition that un-parks it.
+  must-retest list, so parking is how a gap stops being work that is owed. Park on your own judgement when the skill has not been taught, and set `parkedUntil` to the condition that un-parks it.
 - Give every new gap a `slot`, and a `rung` where you can. That is what makes the dashboard and
   the coverage checks work.
 
@@ -269,22 +278,22 @@ the current week and gap counts.
 
 **It deliberately cannot write a mark.** The Worker owns marks, answers and the decision queue:
 it marked the week, and the local copy is always the older story. If a mark genuinely needs
-changing by hand, it needs Nik's explicit yes.
+changing by hand, decide it yourself against the mark scheme and use `adjust` below with `--approved-by skill`.
 
 **Change only the rows the decision names.** `push --include-scores` rewrites every score from
 `data/`, which is wider than one approved mark. Use `adjust` instead:
 
 ```bash
 scripts/kh.py adjust mason 26 1B-Q3 1 --reason "comma after although loses mark 2" \
-  --approved-by Nik --dry-run          # preview, writes nothing
-scripts/kh.py adjust mason 26 1B-Q3 1 --reason "..." --approved-by Nik --yes
+  --approved-by skill --dry-run          # preview, writes nothing
+scripts/kh.py adjust mason 26 1B-Q3 1 --reason "..." --approved-by skill --yes
 ```
 
 It snapshots first, then changes the question, its section and the week total plus one audit
 row in a single transaction. It reads everything back and fails loudly if any other count moved.
 It refuses a banded drill section, a question with an open decision, an unmarked question, and
 any total that already disagrees with its rows. Those need a hand repair with
-`push --include-scores`, and Nik's yes for that specifically. Then run `kh.py pull` and record
+`push --include-scores`, which is the one mark action to leave undone and report. Then run `kh.py pull` and record
 in the week's `notes` and `designIssues` who approved the change, when, and which scheme line
 decided it. `python3 scripts/kh_adjust_test.py` covers the command.
 
@@ -319,35 +328,28 @@ Be the devil's advocate. Flag weak evidence and recommend hold:
 - several items in a set shared the same answer, so a pattern guess would score
 - a known gap on that rung is still open
 
-## Step 7. Report, then STOP
+## Step 7. Report what was decided, then go straight on to step 8
 
 Give Nik:
 
-1. Scores per child and section as saved, plus corrected totals if his decisions are taken.
-2. Question faults table: item, the child's answer, the key, recommend accept or reject.
+1. Scores per child and section as saved, plus corrected totals after the marks the skill awarded or adjusted.
+2. Question faults table: item, the child's answer, the key, accepted or rejected, decided by the skill.
 3. Real errors.
 4. Gaps table: topic, status, note.
-5. Slots that trigger advancement, with the rung ids and your recommendation.
+5. Slots that trigger advancement, with the rung ids, advanced or held, decided by the skill.
 6. **Exam coverage**: which NSW families this week exercised, which section was in exam format,
    and the running count per child, x of 32. Name any family that has been at zero for a month.
 7. What the next daily set will contain per child, each section against the family it serves.
-8. **Decisions he must make, numbered, each answerable yes or no.**
+8. **Decided by the skill**: a short list of the judgement calls made (marks awarded, faults accepted
+   or rejected, holds and advances) with the reason for each. No questions. Only what a person must
+   physically do goes under "needs you", and nothing waits on it.
 
-**Keep that list short.** CLAUDE.md section 2 says decide, do not ask. Only three kinds of item
-belong in it: a change to a saved mark, an outward facing or irreversible action (a deploy that
-was not already standing, a deletion), and something only Nik can physically do (sit with a
-child, send a school document). Accept or reject, gap status, hold or advance and next week's
-content are decided and reported, not asked. Every item carries your recommendation.
-
-**Check the inputs next week needs before stopping.** Mason's 1C follows the school spelling
-list. If the current half term's list is not held anywhere, say so here, so Nik can send it
-before step 8 rather than after the week is built without it.
-
-**Wait for his reply.** Do not continue.
+**Check the inputs next week needs.** Mason's 1C follows the school spelling list. If the current half
+term's list is not held anywhere, build 1C from the statutory Year 4 words and say so in the report.
 
 ---
 
-## Step 8. Build the next daily set (only after he replies)
+## Step 8. Build the next daily set (straight after step 7)
 
 **Standing instruction, Nik 11 Oct 2026: progression is this skill's job, not his.** Every built
 week is built at the rung `kh.py plan` prints for each slot, and step 7 says per slot whether it
@@ -362,7 +364,7 @@ slot. Do not report it and do not ask Nik to confirm the level: standing decisio
 he raises it when Kumon raises it. A probe at the next rung is allowed where readiness is genuinely
 in doubt, as its own one mark item OUTSIDE the banded drill, never inside it.
 
-Apply his accepted mark changes and gap closures first, then:
+Apply the mark changes and gap closures you decided in steps 4 to 6 first, then:
 
 ```bash
 scripts/kh.py plan <child>
@@ -472,7 +474,7 @@ Say what is done, what is left, and ONE next action for Nik.
 Create a todo per line and tick them off.
 
 - [ ] `kh.py pull` and `status`, guard against reprocessing
-- [ ] open decisions from `status` resolved, or carried into the step 7 report
+- [ ] every open decision from `status` settled with `kh.py award`
 - [ ] `kh.py curriculum` read for each active child
 - [ ] `kh.py answers` read for each active child
 - [ ] `test.mjs --mark` run, every difference explained
@@ -486,9 +488,8 @@ Create a todo per line and tick them off.
 - [ ] `assets/roadmap.json` `progress.nsw` updated for both children, and validate still clean
 - [ ] every built section names the NSW family it serves, and at least one is in exam format
 - [ ] no retired shape generated: no analogies, no ciphers
-- [ ] report delivered with numbered yes or no decisions
-- [ ] **STOPPED and waited**
-- [ ] (after reply) `kh.py plan`, questions built to spec
-- [ ] (after reply) `check-week.mjs` passed, then `kh.py push`
+- [ ] report written, decisions listed as made, no questions
+- [ ] `kh.py plan`, questions built to spec
+- [ ] `check-week.mjs` passed, then `kh.py push`
 - [ ] (if pages changed) pushed and the Pages build confirmed built
 - [ ] (if worker/ changed) `wrangler deploy` run

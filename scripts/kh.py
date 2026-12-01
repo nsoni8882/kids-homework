@@ -1102,7 +1102,8 @@ def cmd_plan(args):
         block_full = len(block) == 3 or not dailies
         # What each block set was out of, per section. Read once, not per slot.
         block_totals = {}
-        for w in block:
+        # six sets, because "two clean weeks" is six daily sets (spine.cadence.evidence)
+        for w in (dailies[-6:] if dailies else block):
             qset = read_json(os.path.join(
                 DATA, "children", child, "question-sets", f"w{w['week']}.json")) or {}
             block_totals[w["week"]] = {x["id"]: x.get("totalMarks") for x in qset.get("sections", [])}
@@ -1178,17 +1179,30 @@ def cmd_plan(args):
             # 6 out of 6 then read as 120 percent and the spec offered to advance
             # the rung off it. A score over 100 is the signal that the two came
             # from different weeks.
-            got = [((w.get("sectionMarks") or {}).get(sid), block_totals[w["week"]].get(sid) or out_of)
-                   for w in block]
-            got = [(m, d) for m, d in got if m is not None and d]
-            pct = round(sum(m for m, _ in got) / sum(d for _, d in got) * 100) if got else None
-            hinted_in_block = any(sid in (w.get("hintedSections") or []) for w in block)
+            def pct_of(ws):
+                g = [((w.get("sectionMarks") or {}).get(sid), block_totals[w["week"]].get(sid) or out_of)
+                     for w in ws]
+                g = [(m, d) for m, d in g if m is not None and d]
+                return round(sum(m for m, _ in g) / sum(d for _, d in g) * 100) if g else None
+            pct = pct_of(block)
+            # Advancing is judged ONLY on sets sat at the recorded rung (week >= since),
+            # and "two clean weeks" needs six of them. The 3 set block above also holds
+            # sets from the rung below, which is how a slot advanced yesterday was
+            # offered another advance before one set had been sat at it.
+            need = (6 if "two" in ((rung or {}).get("advanceWhen") or "").lower() else 3) if daily else 1
+            at_rung = ([w for w in dailies if w["week"] >= (here.get("since") or 0)][-need:]
+                       if daily else block)
+            adv_pct = pct_of(at_rung)
+            hinted_in_block = any(sid in (w.get("hintedSections") or []) for w in at_rung)
 
             print(f"  [{sid}] {slot['purpose']}")
             print(f"       marks   : {out_of if out_of else '?'}   subject {slot['subject']}")
             if rung:
                 print(f"       BUILD AT: {rung['id']} {rung['skill']}")
                 print(f"       evidence: {rung['advanceWhen']}")
+                if daily:
+                    print(f"       at rung : {len(at_rung)} of {need} sets sat since set {here.get('since')}"
+                          + (f", {adv_pct}%" if adv_pct is not None else ""))
             else:
                 print("       BUILD AT: rung not recorded. Set it before generating.")
             print(f"       format  : {slot['fixed']}")
@@ -1223,10 +1237,10 @@ def cmd_plan(args):
                             "Kumon level and not a score. Not a candidate to advance however high "
                             "the section scores, and a long hold here is NOT a stalled slot. Raise "
                             "it only when Nik says the level has moved.")
-            elif pct is not None and pct >= 95 and not blocking and not was_hinted \
-                    and block_full and not hinted_in_block:
+            elif adv_pct is not None and adv_pct >= 95 and not blocking and not was_hinted \
+                    and block_full and not hinted_in_block and len(at_rung) == need:
                 nxt = rungs[idx + 1] if idx is not None and idx + 1 < len(rungs) else None
-                must.append(f"{'block' if daily else 'last'} score {pct}% and nothing blocking: "
+                must.append(f"{need} sets at this rung score {adv_pct}% and nothing blocking: "
                             f"this is a candidate to "
                             f"advance to {nxt['id'] + ' ' + nxt['skill'] if nxt else 'a harder variant'}")
             if slot.get("inferredRule"):
@@ -1908,6 +1922,60 @@ def cmd_adjust(args):
     print("next: kh.py pull, then record the decision in the week's notes and designIssues")
 
 
+def cmd_award(args):
+    """Settle ONE referred question (no mark yet) without the marking screen.
+
+    Nik has no way to answer the dashboard queue, so the skill decides, using the
+    mark scheme, and records that it did. Touches the answer, its section, the week
+    total, the open decision for that question and one audit row, in one D1 batch."""
+    c = creds()
+    child, week, qid, new = args.child, args.week, args.question.upper(), args.marks
+    if not args.reason.strip():
+        die("--reason is required: the audit row must say why")
+    s = _adjust_state(c, child, week, qid)
+    a, sec, wk = s["answer"], s["section"], s["week"]
+    if a["marks"] is not None:
+        die(f"{qid} already has {a['marks']}. Use kh.py adjust to change a mark.")
+    if a["marked_by"] != "parent":
+        die(f"{qid} was not referred to a parent (marked_by {a['marked_by']}).")
+    if not 0 <= new <= a["out_of"]:
+        die(f"{qid} is out of {a['out_of']}, so {new} is not a valid mark")
+    others = sum((r["marks"] or 0) for r in s["section_rows"])
+    if others != sec["marks"]:
+        die(f"section {sec['section_id']} reads {sec['marks']} but its questions sum to {others}. "
+            "Banded or repaired by hand, so a one question award cannot be applied safely.")
+    new_sec, new_total = sec["marks"] + new, wk["total"] + new
+    if new_sec > sec["out_of"]:
+        die(f"section {sec['section_id']} would be {new_sec}/{sec['out_of']}")
+    print(f"{child} week {week} {qid}: awarded {new}/{a['out_of']} by the skill, {args.reason}")
+    print(f"  section {sec['section_id']} {sec['marks']} -> {new_sec}, total {wk['total']} -> {new_total}")
+    if args.dry_run:
+        print("dry run, nothing written")
+        return
+    now = datetime.now(timezone.utc)
+    stamp = now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
+    detail = json.dumps({"question": qid, "to": new, "approvedBy": "skill", "reason": args.reason},
+                        ensure_ascii=False)
+    api_sql(c, [
+        st("UPDATE answer SET marks = ?, correct = ?, jev_reason = 'awarded by the skill' "
+           "WHERE child_id = ? AND week = ? AND question_id = ? AND marks IS NULL",
+           new, 1 if new > 0 else 0, child, week, qid),
+        st("UPDATE section_mark SET marks = ? WHERE child_id = ? AND week = ? AND section_id = ?",
+           new_sec, child, week, sec["section_id"]),
+        st("UPDATE week SET total = ?, adjusted_at = ? WHERE child_id = ? AND week = ?",
+           new_total, stamp, child, week),
+        st("UPDATE decision SET status = 'accepted', resolved_at = ? "
+           "WHERE child_id = ? AND week = ? AND question_id = ? AND status = 'open'",
+           stamp, child, week, qid),
+        st("INSERT INTO audit (at, actor, action, child_id, week, detail) VALUES (?, 'cli', 'award', ?, ?, ?)",
+           stamp, child, week, detail),
+    ], "award")
+    after = _adjust_state(c, child, week, qid)
+    if after["answer"]["marks"] != new or after["week"]["total"] != new_total or after["open"]:
+        die("READ BACK FAILED, restore from the latest snapshot")
+    print(f"  read back ok: W{week} now {new_total}/{wk['out_of']}")
+
+
 # --------------------------------------------------------------------------
 
 def main():
@@ -1958,6 +2026,15 @@ def main():
     sj.add_argument("--dry-run", action="store_true", help="read and show the change, write nothing")
     sj.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
     sj.set_defaults(fn=cmd_adjust)
+
+    sa = sub.add_parser("award", help="settle ONE referred question, decided by the skill")
+    sa.add_argument("child", choices=CHILDREN)
+    sa.add_argument("week", type=int)
+    sa.add_argument("question")
+    sa.add_argument("marks", type=int)
+    sa.add_argument("--reason", required=True)
+    sa.add_argument("--dry-run", action="store_true")
+    sa.set_defaults(fn=cmd_award)
 
     args = p.parse_args()
     args.fn(args)

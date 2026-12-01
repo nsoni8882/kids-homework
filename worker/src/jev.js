@@ -147,9 +147,17 @@ export async function markAnswer(jev, { child, question, given }) {
   // 'Frenid' for 'friend' land at 0.85, which is a referral at best and an
   // automatic mark of correct at worst.
   const spellingTested = /\bspell|spelt|spelling|spelled correctly/i.test(question.text || '');
+  // Same for a comma or other punctuation item: Mason's 1B.4 contrast sentences cannot
+  // be evidenced while a missing comma is ignored.
+  const punctuationTested = /\bcomma|punctuat|apostrophe|semicolon|colon\b/i.test(question.text || '');
   const essentiallyCorrect = {
     type: 'noul',
-    instructions: spellingTested
+    instructions: punctuationTested && !spellingTested
+      ? 'Punctuation is part of what is being tested. Does `childAnswer` give what `markScheme` '
+        + 'and `acceptedAnswers` require, with the punctuation the question asks about in the right '
+        + 'place? A missing, extra or misplaced comma or other mark the question is about means it '
+        + 'is not correct. Ignore spelling slips and capital letters.'
+      : spellingTested
       ? 'Spelling is the thing being tested. Is `childAnswer` the word in `acceptedAnswers`, '
         + 'spelled exactly right? Ignore only capital letters and spaces around the word. '
         + 'A wrong, missing, extra or swapped letter means it is not correct.'
